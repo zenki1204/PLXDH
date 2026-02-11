@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Điểm Danh GPS - Hệ Thống Chuẩn</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .card { background: white; padding: 40px 30px; border-radius: 20px; box-shadow: 0 15px 35px rgba(0,0,0,0.2); text-align: center; width: 340px; }
+        h2 { color: #333; margin-bottom: 25px; font-size: 22px; }
+        input { width: 100%; padding: 12px; margin-bottom: 20px; border: 2px solid #eee; border-radius: 10px; font-size: 16px; box-sizing: border-box; outline: none; transition: 0.3s; }
+        input:focus { border-color: #764ba2; box-shadow: 0 0 8px rgba(118, 75, 162, 0.2); }
+        button { width: 100%; padding: 15px; background: #ff4b2b; color: white; border: none; border-radius: 10px; font-size: 18px; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #ff416c; transform: translateY(-2px); }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; font-weight: bold; font-size: 14px; min-height: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>📍 HỆ THỐNG ĐIỂM DANH </h2>
+    <input type="text" id="name" placeholder="Nhập họ và tên ...">
+    <button id="btn">XÁC NHẬN ĐIỂM DANH</button>
+    <div id="status"></div>
+</div>
+
+<script>
+    // Hàm bóc tách thiết bị: Ưu tiên nhận diện PC/Laptop trước để tránh nhầm với Android
+    async function getFullDeviceInfo() {
+        // Kiểm tra User Agent Client Hints (Dành cho trình duyệt hiện đại)
+        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+            try {
+                const hints = await navigator.userAgentData.getHighEntropyValues(["model", "platform", "platformVersion"]);
+                const platform = hints.platform || "";
+                const model = hints.model || "";
+                const version = hints.platformVersion || "";
+
+                // Ưu tiên kiểm tra Windows để sửa lỗi dòng số 9 của bạn
+                if (platform.toLowerCase().includes("windows")) {
+                    return `Laptop/PC - Windows (Ver: ${version})`;
+                }
+                
+                // Nếu là Android, lấy mã máy chi tiết như SM-A715F
+                if (platform.toLowerCase().includes("android")) {
+                    return `${model || "Android Phone"} - Android ${version}`;
+                }
+
+                return `${model} - ${platform} ${version}`;
+            } catch (e) {
+                // Nếu lỗi, chuyển xuống cách đọc UserAgent truyền thống
+            }
+        }
+
+        // Cách đọc UserAgent truyền thống (Dành cho iPhone và trình duyệt cũ)
+        const ua = navigator.userAgent;
+        if (ua.includes("Windows NT")) return "Laptop/PC - Windows";
+        if (ua.includes("iPhone")) return "iPhone (iOS)";
+        if (ua.includes("Android")) {
+            // Cố gắng tìm mã máy trong chuỗi loằng ngoằng
+            const match = ua.match(/\(([^;]+);/);
+            return (match ? match[1] : "Android Phone");
+        }
+        return "Thiết bị chưa xác định";
+    }
+
+    document.getElementById('btn').onclick = async function() {
+        const nameVal = document.getElementById('name').value.trim();
+        const status = document.getElementById('status');
+        
+        if (!nameVal) {
+            alert("Vui lòng nhập họ và tên!");
+            return;
+        }
+
+        this.disabled = true;
+        status.innerText = "⏳ Đang xác thực vị trí và thiết bị...";
+        status.style.color = "#0078d4";
+
+        const detailedDevice = await getFullDeviceInfo();
+
+        navigator.geolocation.getCurrentPosition((pos) => {
+            const latLong = `${pos.coords.latitude},${pos.coords.longitude}`;
+            
+            // Link Flow Power Automate của bạn
+            const flowURL = "https://defaulta27b01cfd03e440ba8c44201fbd9fa.c4.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/a4835e2c269a45f3aaa52d310c67f0ac/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=J14eNE9n2NeagL0TyDAWOl54l76VBdpouGX4nfmX02I";
+
+            fetch(flowURL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    "name": nameVal,
+                    "location": latLong,
+                    "device": detailedDevice // Thông tin gửi về cột Thiết bị trong Excel
+                })
+            })
+            .then(res => {
+                if (res.ok) {
+                    status.innerText = "✅ THÀNH CÔNG!\nĐã ghi nhận: " + detailedDevice;
+                    status.style.color = "green";
+                    document.getElementById('name').value = "";
+                } else {
+                    status.innerText = "❌ LỖI: Không thể gửi dữ liệu về máy chủ.";
+                    status.style.color = "red";
+                }
+            })
+            .catch(() => {
+                status.innerText = "❌ LỖI: Mất kết nối mạng.";
+                status.style.color = "red";
+            })
+            .finally(() => { this.disabled = false; });
+
+        }, (err) => {
+            status.innerText = "❌ LỖI: Bạn cần bật định vị GPS để điểm danh!";
+            status.style.color = "red";
+            this.disabled = false;
+        }, { enableHighAccuracy: true });
+    };
+</script>
+
+</body>
+</html>
